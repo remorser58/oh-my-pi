@@ -164,12 +164,11 @@ const OWNER_TOOL_SCOPE: MCPToolScope = "owner";
 
 /** Offer the manual OAuth command only for an HTTP refusal advertising protected-resource metadata. */
 function startupAuthHint(name: string, error: unknown): string | undefined {
-	if (!(error instanceof MCPTransportError) || error.failure !== "http_status" || error.code !== 401) return;
-	const challenge = error.message.match(/\[WWW-Authenticate: (.*?)(?:; Mcp-Auth-Server: [^\]]*)?\]$/i)?.[1];
 	if (
-		!challenge ||
-		!/^Bearer\s/i.test(challenge) ||
-		!/(?:^Bearer\s+|,\s*)resource_metadata\s*=\s*"[^"]+"/i.test(challenge)
+		!(error instanceof MCPTransportError) ||
+		error.failure !== "http_status" ||
+		error.code !== 401 ||
+		!error.oauthRequired
 	)
 		return;
 	return `Authentication required; run /mcp reauth ${name}`;

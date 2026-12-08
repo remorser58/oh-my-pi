@@ -26,6 +26,7 @@ interface MCPTransportErrorOptions {
 	failure: MCPFailureClass;
 	message: string;
 	retryable: boolean;
+	oauthRequired?: boolean;
 	code?: string | number;
 	data?: string;
 	traceId?: string;
@@ -57,6 +58,8 @@ export class MCPTransportError extends Error {
 	readonly failure: MCPFailureClass;
 	/** Whether reconnecting and replaying follows the existing safe-retry policy. */
 	readonly retryable: boolean;
+	/** A 401 advertised OAuth protected-resource metadata in its HTTP challenge. */
+	readonly oauthRequired: boolean | undefined;
 	/** Transport, HTTP, subprocess, or JSON-RPC error code when available. */
 	readonly code: string | number | undefined;
 	/** Bounded, credential-redacted JSON-RPC error data. */
@@ -81,6 +84,7 @@ export class MCPTransportError extends Error {
 		this.stage = options.stage;
 		this.failure = options.failure;
 		this.retryable = options.retryable;
+		this.oauthRequired = options.oauthRequired;
 		this.code = options.code;
 		this.data = options.data;
 		this.traceId = options.traceId;
@@ -97,6 +101,7 @@ export function nonRetryableMCPTransportError(error: MCPTransportError): MCPTran
 		failure: error.failure,
 		message: error.message,
 		retryable: false,
+		oauthRequired: error.oauthRequired,
 		code: error.code,
 		data: error.data,
 		traceId: error.traceId,

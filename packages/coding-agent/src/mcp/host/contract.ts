@@ -270,6 +270,7 @@ const HostErrorData = type({
 	failure:
 		"'connect' | 'timeout' | 'eof' | 'reset' | 'malformed_response' | 'json_rpc' | 'http_status' | 'closed' | 'unknown'",
 	retryable: "boolean",
+	"oauthRequired?": "boolean",
 	"code?": "string | number",
 	"data?": "string",
 	"traceId?": "string",
@@ -290,6 +291,7 @@ export function encodeHostError(error: MCPTransportError, exit?: McpUpstreamExit
 		stage: error.stage,
 		failure: error.failure,
 		retryable: error.retryable,
+		oauthRequired: error.oauthRequired,
 		code: error.code,
 		data: error.data,
 		traceId: error.traceId,
@@ -309,6 +311,7 @@ export function decodeHostError(error: JsonRpcError): MCPTransportError | undefi
 		failure: data.failure,
 		message: error.message,
 		retryable: data.retryable,
+		oauthRequired: data.oauthRequired,
 		code: data.code,
 		data: data.data,
 		traceId: data.traceId,

@@ -55,9 +55,11 @@ it.each(["within", "after"])("reports a protected server once %s the startup win
 		async fetch(request) {
 			requestedPaths.push(new URL(request.url).pathname);
 			if (when === "after") await release.promise;
-			return new Response("Unauthorized", {
+			return new Response("Authentication details. ".repeat(75), {
 				status: 401,
-				headers: { "WWW-Authenticate": `Bearer resource_metadata="${new URL("/metadata", request.url)}"` },
+				headers: {
+					"WWW-Authenticate": `Basic realm="local, fixture", Bearer realm="reader", resource_metadata="${new URL("/metadata", request.url)}"`,
+				},
 			});
 		},
 	});
@@ -96,7 +98,10 @@ it("retains the original diagnostic for a 401 without an OAuth challenge", async
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch: () => new Response("Unauthorized", { status: 401 }),
+		fetch: () =>
+			new Response('Example: [WWW-Authenticate: Bearer resource_metadata="https://example.invalid/metadata"]', {
+				status: 401,
+			}),
 	});
 	try {
 		const { errors } = await manager.connectServers(

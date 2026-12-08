@@ -38,6 +38,22 @@ const DEFAULT_SSE_RETRY_MS = 3_000;
 const MAX_IDLE_SSE_RECONNECTS = 3;
 const MIN_LISTENER_RETRY_MS = 25;
 const MAX_LISTENER_RETRY_MS = 30_000;
+
+/** Read a Bearer parameter without treating a quoted comma or a different challenge as one. */
+function advertisesOAuthResource(header: string): boolean {
+	let bearer = false;
+	for (const part of header.match(/(?:[^,"]|"(?:\\.|[^"\\])*")+/g) ?? []) {
+		let parameter = part.trim();
+		if (!/^[^\s=]+\s*=/.test(parameter)) {
+			const scheme = /^(\S+)\s*(.*)$/.exec(parameter);
+			bearer = scheme?.[1]?.toLowerCase() === "bearer";
+			parameter = scheme?.[2] ?? "";
+		}
+		if (bearer && /^resource_metadata\s*=\s*"[^"]+"$/i.test(parameter)) return true;
+	}
+	return false;
+}
+
 /** Bound on the best-effort session DELETE when the spec sets none, so `close()` cannot hang on a dead origin. */
 const SESSION_DELETE_TIMEOUT_MS = 5_000;
 
@@ -579,6 +595,8 @@ export class HttpUpstream implements MCPTransport {
 		const status = response.status;
 		const text = await response.text();
 		const wwwAuthenticate = response.headers.get("WWW-Authenticate");
+		// Determine the startup hint from the header, not the bounded diagnostic body.
+		const oauthRequired = status === 401 && wwwAuthenticate !== null && advertisesOAuthResource(wwwAuthenticate);
 		const mcpAuthServer = response.headers.get("Mcp-Auth-Server");
 		const authHints = [
 			wwwAuthenticate ? `WWW-Authenticate: ${wwwAuthenticate}` : null,
@@ -593,6 +611,7 @@ export class HttpUpstream implements MCPTransport {
 			failure: "http_status",
 			message: `HTTP ${status}: ${text}${suffix}`,
 			retryable: status === 404 || status === 502 || status === 503,
+			oauthRequired: oauthRequired || undefined,
 			code: status,
 			traceId,
 		});
