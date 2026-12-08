@@ -8,6 +8,34 @@ afterEach(() => {
 	mock.restore();
 });
 
+it.each(["EPERM", "EACCES"])("drains in order when temporary storage becomes unavailable (%s)", async code => {
+	await using dir = await TempDir.create("rpc-output-fallback-");
+	const create = spyOn(TempDir, "createSync").mockReturnValueOnce(dir).mockImplementation(() => {
+		throw Object.assign(new Error("temporary storage unavailable"), { code });
+	});
+	const chunks: Buffer[] = [];
+	const sink = new Writable({
+		highWaterMark: 1,
+		write(chunk, _encoding, callback) {
+			chunks.push(Buffer.from(chunk));
+			setImmediate(callback);
+		},
+	});
+	const failures: Error[] = [];
+	const writer = new RpcOutputWriter(sink, error => failures.push(error), { segmentBytes: 1 });
+	try {
+		const lines = ["one\n", "two\n", "three\n", "四\n"];
+		writer.write(lines);
+		await writer.close();
+		expect(Buffer.concat(chunks).toString()).toBe(lines.join(""));
+		expect(create).toHaveBeenCalledTimes(2);
+		expect(failures).toEqual([]);
+		expect(await Bun.file(dir.join("output")).exists()).toBe(false);
+	} finally {
+		sink.destroy();
+	}
+});
+
 it("rejects overflow before a UTF-8 spool exceeds its byte budget and cleans up once", async () => {
 	await using dir = await TempDir.create("rpc-output-budget-");
 	spyOn(TempDir, "createSync").mockReturnValue(dir);
