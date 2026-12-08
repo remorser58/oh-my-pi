@@ -214,6 +214,28 @@ describe("conflict selectors", () => {
 });
 
 describe("help:// selectors", () => {
+	it.each(["browser", "archive", "computer", "commit", "ratchet"])(
+		"explains a disabled %s prelude without listing its unavailable documentation",
+		async topic => {
+			session = { ...session, settings: Settings.isolated({ [`${topic}.enabled`]: false }) };
+			const list = await read("help://eval");
+			expect(list).not.toContain(`help://eval/${topic}`);
+			const request = read(`help://eval/${topic}`);
+			await expect(request).rejects.toThrow(/not enabled in this session/);
+			await expect(request).rejects.toThrow(`${topic}.enabled`);
+		},
+	);
+
+	it("explains the backend prerequisite without advertising disabled dsm docs", async () => {
+		session = { ...session, settings: Settings.isolated({ "disassembler.backend": "none" }) };
+		expect(await read("help://eval")).not.toContain("help://eval/dsm");
+		await expect(read("help://eval/dsm")).rejects.toThrow(/disassembler\.backend/);
+	});
+
+	it("leaves an unrecognized eval topic unknown", async () => {
+		await expect(read("help://eval/browsre")).rejects.toThrow(/Unknown topic 'browsre' for eval/);
+	});
+
 	// A reviewer subagent without eval still reads and lists the eval docs its assignment links.
 	it("serves eval doc topics in a session without the eval tool", async () => {
 		const helpers = await read("help://eval/helpers");
