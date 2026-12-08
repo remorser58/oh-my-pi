@@ -229,7 +229,7 @@ describe("help:// selectors", () => {
 	it("explains the backend prerequisite without advertising disabled dsm docs", async () => {
 		session = { ...session, settings: Settings.isolated({ "disassembler.backend": "none" }) };
 		expect(await read("help://eval")).not.toContain("help://eval/dsm");
-		await expect(read("help://eval/dsm")).rejects.toThrow(/disassembler\.backend/);
+		await expect(read("help://eval/dsm")).rejects.toThrow(/set disassembler\.backend to auto/);
 	});
 
 	it("leaves an unrecognized eval topic unknown", async () => {
