@@ -1,10 +1,25 @@
 import { ToolError } from "../tools/tool-errors";
+import { lookup } from "../config/registry";
 import { getEnabledEvalPreludes } from "../eval/preludes";
 import helpReferenceDoc from "../prompts/internal-urls/help-reference.md" with { type: "text" };
 import type { ToolSession } from "../tools";
 import { parseHelpUrl } from "../tools/doc-topics";
 import { getEvalDocTopics } from "../tools/eval-doc-topics";
 import type { InternalResource, InternalUrl, ProtocolHandler, ResolveContext, SchemeSpec } from "./types";
+
+// Built-in toggles used when the SDK constructs the session's eval prelude inventory.
+const TOGGLED_EVAL_PRELUDES = new Set(["archive", "browser", "commit", "computer", "ratchet"]);
+
+function missingEvalPreludeHint(session: ToolSession, topic: string): string | undefined {
+	if (TOGGLED_EVAL_PRELUDES.has(topic)) {
+		const id = `${topic}.enabled`;
+		return lookup(id)?.get(session) === true
+			? `${id} is already enabled; use a session that exposes this prelude.`
+			: `To use it, set ${id} to true in a session that exposes this prelude.`;
+	}
+	if (topic === "dsm") return "It requires a supported disassembler.backend and a session that exposes this prelude.";
+	return undefined;
+}
 
 /**
  * Handler for `help://<tool>/<topic>`: the reference docs a tool description
@@ -51,6 +66,13 @@ export class HelpProtocolHandler implements ProtocolHandler {
 		const topics = this.#topics(session, name);
 		const doc = topics[topic];
 		if (doc === undefined) {
+			const hint = name === "eval" ? missingEvalPreludeHint(session, topic) : undefined;
+			if (
+				hint &&
+				!getEnabledEvalPreludes(session.getEvalPreludes?.() ?? []).some(prelude => prelude.name === topic)
+			) {
+				throw new ToolError(`Eval prelude '${topic}' is not enabled in this session. ${hint}`);
+			}
 			const available: string[] = [];
 			for (const key in topics) available.push(key);
 			throw new ToolError(`Unknown topic '${topic}' for ${name}. Available: ${available.join(", ")}.`);
