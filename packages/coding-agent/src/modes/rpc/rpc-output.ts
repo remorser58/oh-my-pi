@@ -90,12 +90,28 @@ export function streamDeltaOf(frame: object, encode: (frame: object) => Iterable
 	return undefined;
 }
 
-interface Spool {
+interface DiskSpool {
 	dir: TempDir;
 	file: BunFile;
 	fd: number;
+}
+
+type Spool = (DiskSpool | { buffer: Buffer }) & {
 	read: number;
 	written: number;
+};
+
+function newDiskSpool(): Spool {
+	const dir = TempDir.createSync("omp-rpc-output-");
+	try {
+		const file = dir.join("output");
+		const handle = Bun.file(file);
+		const fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+		return { dir, file: handle, fd, read: 0, written: 0 };
+	} catch (error) {
+		dir.removeSync();
+		throw error;
+	}
 }
 
 /** Synchronous event producers spill to disk while the RPC reader applies backpressure. */
@@ -234,18 +250,27 @@ export class RpcOutputWriter {
 		if (bytes.length > this.#maxSpoolBytes - this.#unread)
 			throw new Error(`RPC output spool limit of ${this.#maxSpoolBytes} undelivered bytes exceeded`);
 		let spool = this.#spools.at(-1);
-		if (!spool || spool.written >= this.#segmentBytes) {
-			const dir = TempDir.createSync("omp-rpc-output-");
+		if (!spool || (!("buffer" in spool) && spool.written >= this.#segmentBytes)) {
 			try {
-				const file = dir.join("output");
-				const handle = Bun.file(file);
-				const fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
-				spool = { dir, file: handle, fd, read: 0, written: 0 };
+				spool = newDiskSpool();
 			} catch (error) {
-				dir.removeSync();
-				throw error;
+				if (!isRecord(error) || (error.code !== "EACCES" && error.code !== "EPERM")) throw error;
+				spool = undefined;
 			}
-			this.#spools.push(spool);
+			if (spool) this.#spools.push(spool);
+		}
+		if (!spool || "buffer" in spool) {
+			// Stay in memory until this backlog drains. Slabs coalesce small lines, and both
+			// kinds of segment share the same FIFO and undelivered-byte limit.
+			if (!spool || bytes.length > spool.buffer.length - spool.written) {
+				const capacity = Math.max(bytes.length, Math.min(READ_BYTES, this.#maxSpoolBytes));
+				spool = { buffer: Buffer.allocUnsafe(capacity), read: 0, written: 0 };
+				this.#spools.push(spool);
+			}
+			bytes.copy(spool.buffer, spool.written);
+			spool.written += bytes.length;
+			this.#unread += bytes.length;
+			return;
 		}
 		let offset = 0;
 		// Event callbacks cannot await a disk write without retaining an unbounded queue.
@@ -280,7 +305,8 @@ export class RpcOutputWriter {
 			while (this.#spools.length && !this.#blocked && !this.#failure) {
 				const spool = this.#spools[0];
 				const end = Math.min(spool.written, spool.read + READ_BYTES);
-				const bytes = await spool.file.slice(spool.read, end).bytes();
+				const bytes =
+					"buffer" in spool ? spool.buffer.subarray(spool.read, end) : await spool.file.slice(spool.read, end).bytes();
 				if (this.#failure) break;
 				if (bytes.length !== end - spool.read) throw new Error("RPC output spool ended before delivery completed");
 				this.#unread -= end - spool.read;
@@ -309,6 +335,7 @@ export class RpcOutputWriter {
 		if (index < 0) return;
 		this.#spools.splice(index, 1);
 		this.#unread -= spool.written - spool.read;
+		if ("buffer" in spool) return;
 		try {
 			fs.closeSync(spool.fd);
 		} finally {
