@@ -134,7 +134,7 @@ function parseDetail(text: string, defaults: HistoryDetail): HistoryDetail {
 		const level = TRANSCRIPT_LEVELS.find(candidate => candidate === value);
 		if (!kind || !level) {
 			throw new Error(
-				`history:// detail takes ${TRANSCRIPT_LEVELS.join(", ")}, or kind:level pairs like user:full,call:brief; got "${text}"`,
+				`history:// detail takes ${TRANSCRIPT_LEVELS.join(", ")}, or kind:level pairs like user:full,call:brief (kinds: ${TRANSCRIPT_KINDS.join(", ")}); invalid entry ${JSON.stringify(pair)}`,
 			);
 		}
 		request[kind] = level;
