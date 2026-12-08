@@ -38,6 +38,7 @@ import {
 	validateServerConfig,
 } from "./config";
 import { validateServerName } from "./config-writer";
+import { MCPTransportError } from "./errors";
 import { type McpHostAccess, type McpUpstreamStatus, mcpIdentity } from "./host/contract";
 import type { HostLinkReattach } from "./link";
 import { setGeneratedHeader } from "./host/header-policy";
@@ -160,6 +161,19 @@ interface ScopedToolEntry {
 
 /** Scope of the session that owns the manager. */
 const OWNER_TOOL_SCOPE: MCPToolScope = "owner";
+
+/** Offer the manual OAuth command only for an HTTP refusal advertising protected-resource metadata. */
+function startupAuthHint(name: string, error: unknown): string | undefined {
+	if (!(error instanceof MCPTransportError) || error.failure !== "http_status" || error.code !== 401) return;
+	const challenge = error.message.match(/\[WWW-Authenticate: (.*?)(?:; Mcp-Auth-Server: [^\]]*)?\]$/i)?.[1];
+	if (
+		!challenge ||
+		!/^Bearer\s/i.test(challenge) ||
+		!/(?:^Bearer\s+|,\s*)resource_metadata\s*=\s*"[^"]+"/i.test(challenge)
+	)
+		return;
+	return `Authentication required; run /mcp reauth ${name}`;
+}
 
 function createMcpStartupFailure(serverName: string, error: string, source?: SourceMeta): McpConnectionStatusEvent {
 	return source
@@ -1234,10 +1248,12 @@ export class MCPManager implements MCPManagerApi {
 						return;
 					}
 					this.#pendingToolLoads.delete(name);
-					const message = error instanceof Error ? error.message : String(error);
+					const authHint = startupAuthHint(name, error);
+					const message = authHint ?? (error instanceof Error ? error.message : String(error));
 					notify(createMcpStartupFailure(name, message, sources[name]));
 					if (allowBackgroundLogging && !reportedErrors.has(name)) {
-						logger.error("MCP tool load failed", { path: `mcp:${name}`, error: message });
+						if (authHint) logger.warn("MCP authentication required", { path: `mcp:${name}`, error: authHint });
+						else logger.error("MCP tool load failed", { path: `mcp:${name}`, error: message });
 					}
 					if (error instanceof MCPConnectionTimeoutError) {
 						notify({ type: "reconnecting", serverName: name });
@@ -1305,8 +1321,9 @@ export class MCPManager implements MCPManagerApi {
 				} else if (task.tracked.status === "rejected") {
 					// disconnectAll aborted this handshake inside the startup window: torn down, not failed.
 					if (isAbortedHandshake(task.connectSignal, task.tracked.reason)) continue;
+					const reason = task.tracked.reason;
 					const message =
-						task.tracked.reason instanceof Error ? task.tracked.reason.message : String(task.tracked.reason);
+						startupAuthHint(name, reason) ?? (reason instanceof Error ? reason.message : String(reason));
 					errors.set(name, message);
 					reportedErrors.add(name);
 				}

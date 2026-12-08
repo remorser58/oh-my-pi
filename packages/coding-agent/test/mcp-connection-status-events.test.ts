@@ -48,10 +48,12 @@ it.each(["within", "after"])("reports a protected server once %s the startup win
 	const release = Promise.withResolvers<void>();
 	const reported = Promise.withResolvers<void>();
 	const events: McpConnectionStatusEvent[] = [];
+	const requestedPaths: string[] = [];
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		async fetch(request) {
+			requestedPaths.push(new URL(request.url).pathname);
 			if (when === "after") await release.promise;
 			return new Response("Unauthorized", {
 				status: 401,
@@ -79,8 +81,33 @@ it.each(["within", "after"])("reports a protected server once %s the startup win
 		expect(failures[0]?.error).toContain("/mcp reauth reader");
 		if (when === "within") expect(result.errors.get("reader")).toBe(failures[0]?.error);
 		expect(result.connectedServers).toEqual([]);
+		expect(requestedPaths).toContain("/");
+		expect(requestedPaths).not.toContain("/metadata");
 	} finally {
 		release.resolve();
+		await manager.disconnectAll();
+		await server.stop(true);
+	}
+});
+
+it("retains the original diagnostic for a 401 without an OAuth challenge", async () => {
+	using dir = TempDir.createSync("omp-mcp-auth-control-");
+	const manager = new MCPManager(dir.path());
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => new Response("Unauthorized", { status: 401 }),
+	});
+	try {
+		const { errors } = await manager.connectServers(
+			{ reader: { type: "http", url: server.url.href } },
+			{},
+			undefined,
+			0,
+		);
+		expect(errors.get("reader")).toContain("HTTP 401");
+		expect(errors.get("reader")).not.toContain("/mcp reauth");
+	} finally {
 		await manager.disconnectAll();
 		await server.stop(true);
 	}
