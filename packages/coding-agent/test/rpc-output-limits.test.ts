@@ -10,9 +10,11 @@ afterEach(() => {
 
 it.each(["EPERM", "EACCES"])("drains in order when temporary storage becomes unavailable (%s)", async code => {
 	await using dir = await TempDir.create("rpc-output-fallback-");
-	const create = spyOn(TempDir, "createSync").mockReturnValueOnce(dir).mockImplementation(() => {
-		throw Object.assign(new Error("temporary storage unavailable"), { code });
-	});
+	const create = spyOn(TempDir, "createSync")
+		.mockReturnValueOnce(dir)
+		.mockImplementation(() => {
+			throw Object.assign(new Error("temporary storage unavailable"), { code });
+		});
 	const chunks: Buffer[] = [];
 	const sink = new Writable({
 		highWaterMark: 1,

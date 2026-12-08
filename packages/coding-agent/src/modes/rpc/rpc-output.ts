@@ -306,7 +306,9 @@ export class RpcOutputWriter {
 				const spool = this.#spools[0];
 				const end = Math.min(spool.written, spool.read + READ_BYTES);
 				const bytes =
-					"buffer" in spool ? spool.buffer.subarray(spool.read, end) : await spool.file.slice(spool.read, end).bytes();
+					"buffer" in spool
+						? spool.buffer.subarray(spool.read, end)
+						: await spool.file.slice(spool.read, end).bytes();
 				if (this.#failure) break;
 				if (bytes.length !== end - spool.read) throw new Error("RPC output spool ended before delivery completed");
 				this.#unread -= end - spool.read;
