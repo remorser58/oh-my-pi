@@ -17,7 +17,11 @@ function missingEvalPreludeHint(session: ToolSession, topic: string): string | u
 			? `${id} is already enabled; use a session that exposes this prelude.`
 			: `To use it, set ${id} to true in a session that exposes this prelude.`;
 	}
-	if (topic === "dsm") return "It requires a supported disassembler.backend and a session that exposes this prelude.";
+	if (topic === "dsm") {
+		return lookup("disassembler.backend")?.get(session) === "none"
+			? "To use it, set disassembler.backend to auto in a session that exposes this prelude."
+			: "It requires an available disassembler backend and a session that exposes this prelude.";
+	}
 	return undefined;
 }
 
