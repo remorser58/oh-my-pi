@@ -236,6 +236,13 @@ describe("help:// selectors", () => {
 		await expect(read("help://eval/browsre")).rejects.toThrow(/Unknown topic 'browsre' for eval/);
 	});
 
+	it("does not tell a restricted session to turn on an already enabled setting", async () => {
+		session = { ...session, settings: Settings.isolated({ "browser.enabled": true }) };
+		const request = read("help://eval/browser");
+		await expect(request).rejects.toThrow(/browser\.enabled is already enabled/);
+		await expect(request).rejects.toThrow(/session that exposes/);
+	});
+
 	// A reviewer subagent without eval still reads and lists the eval docs its assignment links.
 	it("serves eval doc topics in a session without the eval tool", async () => {
 		const helpers = await read("help://eval/helpers");
