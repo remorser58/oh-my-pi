@@ -168,6 +168,13 @@ describe("history:// protocol", () => {
 		);
 	});
 
+	it.each(["ai:full", "call:loud"])("names the invalid detail pair %s and the supported kinds", async invalid => {
+		registerLive("Worker", [userMessage("hello")]);
+		const request = InternalUrlRouter.instance().resolve(`history://Worker?detail=user:full,${invalid}`);
+		await expect(request).rejects.toThrow(`"${invalid}"`);
+		await expect(request).rejects.toThrow("user, assistant, thinking, call, result");
+	});
+
 	it("history query options don't opt into thinking implicitly", async () => {
 		registerLive("Worker", [
 			userMessage("Implement the overlay engine"),
