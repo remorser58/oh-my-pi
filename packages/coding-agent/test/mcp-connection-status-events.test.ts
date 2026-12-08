@@ -41,3 +41,47 @@ it("reports connecting, success, and failure from discovered servers, with the f
 		await manager.disconnectAll();
 	}
 });
+
+it.each(["within", "after"])("reports a protected server once %s the startup window", async when => {
+	using dir = TempDir.createSync("omp-mcp-auth-status-");
+	const manager = new MCPManager(dir.path());
+	const release = Promise.withResolvers<void>();
+	const reported = Promise.withResolvers<void>();
+	const events: McpConnectionStatusEvent[] = [];
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			if (when === "after") await release.promise;
+			return new Response("Unauthorized", {
+				status: 401,
+				headers: { "WWW-Authenticate": `Bearer resource_metadata="${new URL("/metadata", request.url)}"` },
+			});
+		},
+	});
+	try {
+		const result = await manager.connectServers(
+			{ reader: { type: "http", url: server.url.href } },
+			{},
+			event => {
+				events.push(event);
+				if (event.type === "failed") reported.resolve();
+			},
+			when === "after" ? 1 : 0,
+			true,
+		);
+		if (when === "after") expect(result.errors.size).toBe(0);
+		release.resolve();
+		await reported.promise;
+		const failures = events.filter(event => event.type === "failed");
+		expect(failures).toHaveLength(1);
+		expect(failures[0]?.error).toMatch(/authentication required/i);
+		expect(failures[0]?.error).toContain("/mcp reauth reader");
+		if (when === "within") expect(result.errors.get("reader")).toBe(failures[0]?.error);
+		expect(result.connectedServers).toEqual([]);
+	} finally {
+		release.resolve();
+		await manager.disconnectAll();
+		await server.stop(true);
+	}
+});
