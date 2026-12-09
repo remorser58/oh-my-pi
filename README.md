@@ -1,19 +1,3 @@
-<!-- repository-guide:start -->
-**oh-my-pi (OMP)**
-
-[English](https://github.com/remorser58/oh-my-pi/blob/main/README.en.md) · [日本語](https://github.com/remorser58/oh-my-pi/blob/main/README.ja.md) · [한국어](https://github.com/remorser58/oh-my-pi/blob/main/README.ko.md) · [简体中文](https://github.com/remorser58/oh-my-pi/blob/main/README.zh-CN.md)
-
-OMP is a terminal AI coding agent that connects file editing, language servers, debugger tools, model providers and subagents in one workspace.
-
-**日本語:** OMP は、ファイル編集、言語サーバー、デバッガー、モデルプロバイダー、サブエージェントをひとつの作業環境で扱うターミナル用 AI コーディングエージェントです。
-
-**한국어:** OMP는 파일 편집, 언어 서버, 디버거, 모델 제공자와 서브에이전트를 하나의 작업 환경에 연결하는 터미널 AI 코딩 에이전트입니다.
-
-**简体中文:** OMP 是终端 AI 编程代理，将文件编辑、语言服务器、调试器、模型提供商和子代理连接到同一工作环境。
-
-This is [remorser58/oh-my-pi](https://github.com/remorser58/oh-my-pi), a public fork of [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi). Upstream credits, release links and licensing remain in the original documentation below.
-<!-- repository-guide:end -->
-
 <p align="center">
   <img src="https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png?raw=true" alt="omp">
 </p>
