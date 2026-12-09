@@ -12,6 +12,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import * as logger from "@oh-my-pi/pi-utils/logger";
 
 const authStorages: AuthStorage[] = [];
 const originalWarpProtocolVersion = process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
@@ -36,6 +37,36 @@ function warpEventSessionIds(writes: readonly unknown[][]): unknown[] {
 }
 
 describe("prepared extension rebinding", () => {
+	it("keeps repeated prepared extension errors visible without repeating their log", async () => {
+		await using dir = await TempDir.create("omp-prepared-failure-");
+		const cwd = dir.path();
+		const source = path.join(cwd, "broken.ts");
+		const authStorage = await AuthStorage.create(":memory:");
+		authStorages.push(authStorage);
+		const spy = vi.spyOn(logger, "error");
+		for (const failure of ["missing dependency", "missing dependency", "changed dependency"]) {
+			const { session, extensionsResult } = await createAgentSession({
+				cwd,
+				agentDir: cwd,
+				authStorage,
+				modelRegistry: new ModelRegistry(authStorage, path.join(cwd, "models.yml")),
+				settings: Settings.isolated({ "marketplace.autoUpdate": "off" }),
+				sessionManager: SessionManager.inMemory(cwd),
+				disableExtensionDiscovery: true,
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+				preloadedPreparedExtensions: [{ path: source, resolvedPath: source, factory: null, error: failure }],
+			});
+			try {
+				expect(extensionsResult.errors).toEqual([{ path: source, error: failure }]);
+			} finally {
+				await session.dispose();
+			}
+		}
+		expect(spy.mock.calls.filter(([message]) => message === "Failed to bind extension")).toHaveLength(2);
+	}, 30_000);
+
 	it("binds a fresh session extension without evaluating the module again", async () => {
 		await using dir = await TempDir.create("omp-prepared-extension-");
 		const directory = dir.path();
