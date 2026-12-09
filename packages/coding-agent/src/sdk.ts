@@ -525,6 +525,10 @@ import {
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
 
+// Prepared extensions are rebound in each child session. Keep per-session diagnostics while
+// logging a repeated failure from the same source only once until its error changes.
+const lastLoggedPreparedExtensionError = new Map<string, string>();
+
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({
 	intentTracing: cfgToolsIntentTracing,
@@ -3457,6 +3461,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				eventBus,
 			);
 			for (const { path, error } of extensionsResult.errors) {
+				if (lastLoggedPreparedExtensionError.get(path) === error) continue;
+				lastLoggedPreparedExtensionError.set(path, error);
 				logger.error("Failed to bind extension", { path, error });
 			}
 		} else if (options.preloadedExtensionPaths) {
