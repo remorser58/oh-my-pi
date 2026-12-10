@@ -79,7 +79,13 @@ describe("prepared extension rebinding", () => {
 			if (shouldFail) throw new Error("temporarily unavailable");
 		};
 		const prepared = [{ path: source, resolvedPath: source, factory, error: null }];
-		for (const [fail, logCount] of [[true, 1], [true, 1], [false, 1], [true, 2], [true, 2]] as const) {
+		for (const [fail, logCount] of [
+			[true, 1],
+			[true, 1],
+			[false, 1],
+			[true, 2],
+			[true, 2],
+		] as const) {
 			shouldFail = fail;
 			const { session, extensionsResult } = await createAgentSession({
 				cwd,
