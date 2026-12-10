@@ -17155,6 +17155,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				signal: this.#branchSummaryAbortController.signal,
 			})) as SessionBeforeTreeResult | undefined;
 
+			if (options.summarize && this.#branchSummaryAbortController.signal.aborted) {
+				this.#branchSummaryAbortController = undefined;
+				return { cancelled: true, aborted: true };
+			}
+
 			if (result?.cancel) {
 				return { cancelled: true };
 			}
