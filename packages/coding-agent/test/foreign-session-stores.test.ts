@@ -807,6 +807,35 @@ describe("AgySessionStore", () => {
 		});
 	});
 
+	it("keeps listing other agy sessions when a transcript disappears during discovery", async () => {
+		const rotating = await writeJsonl(path.join(agyLogs("rotating"), "transcript_full.jsonl"), [
+			agyStep(0, "USER_INPUT", { content: "rotating transcript" }),
+		]);
+		const fallback = await writeJsonl(path.join(agyLogs("rotating"), "transcript.jsonl"), [
+			agyStep(0, "USER_INPUT", { content: "compact transcript", created_at: "2026-01-02T00:00:00Z" }),
+		]);
+		const stable = await writeJsonl(path.join(agyLogs("stable"), "transcript_full.jsonl"), [
+			agyStep(0, "USER_INPUT", { content: "stable transcript", created_at: "2026-01-01T00:00:00Z" }),
+		]);
+		const stat = fs.stat;
+		const moved = `${rotating}.rotated`;
+		const statThenRotate = async (...args: Parameters<typeof stat>) => {
+			const result = await stat(...args);
+			if (args[0] === rotating) await fs.rename(rotating, moved);
+			return result;
+		};
+		vi.spyOn(fs, "stat").mockImplementation(statThenRotate as typeof stat);
+
+		const sessions = await new AgySessionStore(agyRoot()).list();
+		expect(await Bun.file(moved).exists()).toBe(true);
+		const unaffected = sessions.find(session => session.id === "stable");
+		expect(unaffected?.path).toBe(stable);
+		expect(unaffected?.created.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+		const recovered = sessions.find(session => session.id === "rotating");
+		expect(recovered?.path).toBe(fallback);
+		expect(recovered?.created.toISOString()).toBe("2026-01-02T00:00:00.000Z");
+	});
+
 	it("reads chunked transcripts in order when the top-level file has no readable steps", async () => {
 		await Bun.write(path.join(agyLogs(ids.main), "transcript_full.jsonl"), "{torn\n");
 		const chunks = path.join(agyLogs(ids.main), "chunks", "transcript_full");
