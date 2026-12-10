@@ -130,7 +130,7 @@ describe("web_search provider choice", () => {
 		expect(result.details.error).toContain("kagi is down");
 	});
 
-	it("falls back within a family across its chain entries", async () => {
+	it("tries a pinned xAI family in chain order without falling back to another family", async () => {
 		for (const xai of ["xai", "xai-oauth"]) authStorage.keys.setRuntime(xai, `test-${xai}-key`);
 		cfgRetryFallbackChains.set(settings, { web: ["xai/grok-4.6", "xai-oauth/grok-4.6", "web/kagi"] });
 		let first = true;
@@ -146,9 +146,19 @@ describe("web_search provider choice", () => {
 		);
 		expect(advertised()?.enum?.toSorted()).toEqual(["auto", "brave", "kagi", "xai"]);
 
-		const result = await run({ query: "anything", provider: "xai" });
-		expect(result.details.error).toBeUndefined();
-		expect(attempted.toSorted()).toEqual(["xai-oauth/grok-4.6", "xai/grok-4.6"]);
+		const result = await tool().execute("call", { query: "anything", provider: "xai" });
+		expect(result.details?.error).toBeUndefined();
+		expect(attempted).toEqual(["xai/grok-4.6", "xai-oauth/grok-4.6"]);
+	});
+
+	it("keeps the xAI provider preference in automatic searches", async () => {
+		for (const xai of ["xai", "xai-oauth"]) authStorage.keys.setRuntime(xai, `test-${xai}-key`);
+		settings.setModelRole("web", "xai/grok-4.6");
+		cfgRetryFallbackChains.set(settings, { web: ["xai-oauth/grok-4.6"] });
+
+		const result = await tool().execute("call", { query: "anything", provider: "auto" });
+		expect(result.details?.error).toBeUndefined();
+		expect(attempted).toEqual(["xai-oauth/grok-4.6"]);
 	});
 
 	it("keeps a picked engine inside its rate-limit cooldown", async () => {
