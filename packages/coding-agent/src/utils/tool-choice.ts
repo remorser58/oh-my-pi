@@ -9,6 +9,7 @@ export function buildNamedToolChoice(toolName: string, model?: Model<Api>): Tool
 	if (!model) return undefined;
 
 	if (model.api === "anthropic-messages" || model.api === "bedrock-converse-stream") {
+		if (model.compat?.supportsForcedToolChoice === false) return undefined;
 		return { type: "tool", name: toolName };
 	}
 
