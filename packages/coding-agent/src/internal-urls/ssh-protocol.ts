@@ -514,6 +514,13 @@ export class SshProtocolHandler implements ProtocolHandler {
 		return listRemoteDir(target, remotePath, { signal: context?.signal });
 	}
 
+	async entryKind(url: InternalUrl, context?: ResolveContext): Promise<RemotePathKind | undefined> {
+		if (!(url.rawHost || url.hostname)) return undefined;
+		const target = await resolveTarget(url, context?.cwd, context?.settings);
+		const remotePath = await remotePathFromUrl(url, target, context?.signal);
+		return statRemotePath(target, remotePath, { signal: context?.signal });
+	}
+
 	/** Resolve a bare `ssh://` to a listing of configured hosts (immutable; plain virtual text, so `search` can still grep host names). */
 	async #resolveHostIndex(url: InternalUrl, cwd?: string): Promise<InternalResource> {
 		const content = formatHostIndex(await loadConfiguredHosts(cwd));

@@ -538,6 +538,11 @@ export interface ProtocolHandler {
 	 * are raw basenames; the URL filesystem encodes them when traversing.
 	 */
 	readDirectory?(url: InternalUrl, context?: ResolveContext): Promise<ShellFsDirEntry[]>;
+	/** Classify an entry without reading its contents; undefined defers to normal resolution. */
+	entryKind?(
+		url: InternalUrl,
+		context?: ResolveContext,
+	): Promise<"file" | "directory" | "other" | "missing" | undefined>;
 	/**
 	 * One-line system-prompt entry (rendered from `prompts/internal-urls/<scheme>.md`)
 	 * when the scheme is usable in the session described by `host`; `undefined`

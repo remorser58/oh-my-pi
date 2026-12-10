@@ -301,7 +301,7 @@ function requireField<T>(value: T | undefined | null, field: string, op: ShellFs
 /** What {@link InternalUrlFilesystem.stat} reports about an entry. */
 export interface UrlFileStat {
 	type: "directory" | "file" | "other";
-	/** Bytes of a file; 0 for directories. */
+	/** Bytes of a file; 0 for directories or when only entry kind was requested. */
 	size: number;
 	/** Host modification time; 0 for rendered resources, which have none. */
 	mtimeMs: number;
@@ -317,6 +317,8 @@ export interface InternalUrlFilesystemOptions {
 	context: ResolveContext;
 	/** Approval tier the shell command ran under; schemes whose read or write tier exceeds it are refused. */
 	tier: ToolTier;
+	/** Prefer entry type over content resolution when only names are needed, as in glob. */
+	entryKindOnly?: boolean;
 	/**
 	 * Receives the text a command wrote to a reply URL (`out://`) once its handle closes, after
 	 * the scheme's handler accepted it. Absent: reply URLs refuse writes (EROFS).
@@ -354,6 +356,7 @@ export class InternalUrlFilesystem {
 	readonly #router: InternalUrlRouter;
 	readonly #context: ResolveContext;
 	readonly #tier: ToolTier;
+	readonly #entryKindOnly: boolean;
 	readonly #onReply: ((text: string) => void) | undefined;
 	readonly #onWrite: ((report: UrlWriteReport) => void) | undefined;
 	readonly #onFileChange: ((change: ShellFileChange) => void) | undefined;
@@ -373,6 +376,7 @@ export class InternalUrlFilesystem {
 		// Directory nodes never serve their rendered listing, so handlers skip building it.
 		this.#context = { ...options.context, skipDirectoryListing: true };
 		this.#tier = options.tier;
+		this.#entryKindOnly = options.entryKindOnly === true;
 		this.#onReply = options.onReply;
 		this.#onWrite = options.onWrite;
 		this.#onFileChange = options.onFileChange;
@@ -424,6 +428,8 @@ export class InternalUrlFilesystem {
 	/** The entry `input` (a URL or host path) names, following symlinks; throws {@link UrlFsError}. */
 	async stat(input: string): Promise<UrlFileStat> {
 		try {
+			const kind = await this.#probeEntryKind(input);
+			if (kind !== undefined) return { type: kind, size: 0, mtimeMs: 0 };
 			const node = await this.#node(input, true, false);
 			if (node.kind === "virtual") {
 				const stat: UrlFileStat = node.directory
@@ -442,6 +448,15 @@ export class InternalUrlFilesystem {
 			const { code, message } = this.#errno(error);
 			throw new UrlFsError(code, message);
 		}
+	}
+
+	async #probeEntryKind(input: string): Promise<UrlFileStat["type"] | undefined> {
+		if (!this.#entryKindOnly || !isUrlPath(input) || this.#router.split(input).sel !== undefined) return undefined;
+		this.#throwIfAborted();
+		const { handler } = this.#route(input);
+		const kind = await handler?.entryKind?.(parseInternalUrl(input), this.#context);
+		if (kind === "missing") throw new UrlFsError("ENOENT", `No such file or directory: ${input}`);
+		return kind;
 	}
 
 	/** First `maxBytes` bytes of the file `input` (a URL or host path) names, following symlinks; throws {@link UrlFsError}. */

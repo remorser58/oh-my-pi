@@ -4,7 +4,7 @@ import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { GlobToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/glob";
 import { postProcessToolResult } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
 import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
-import { FileType } from "@oh-my-pi/pi-natives";
+import { FileType, ShellFsFileType } from "@oh-my-pi/pi-natives";
 import * as capability from "../../src/capability";
 import { Settings } from "../../src/config/settings";
 import * as transfer from "../../src/ssh/file-transfer";
@@ -50,10 +50,15 @@ describe("GlobTool.execute", () => {
 			providers: [],
 		});
 		const stat = vi.spyOn(transfer, "statRemotePath").mockImplementation(async (_target, remotePath) => {
+			if (remotePath === "/sample" || remotePath === "/") return "directory";
 			return remotePath === "/sample/missing.dat" ? "missing" : "file";
 		});
+		const list = vi
+			.spyOn(transfer, "listRemoteDir")
+			.mockResolvedValue([{ name: "note.txt", fileType: ShellFsFileType.File }]);
 		const read = vi.spyOn(transfer, "readRemoteFile").mockImplementation(async (_target, remotePath) => {
 			if (remotePath === "/sample/missing.dat") throw new Error("No such file or directory");
+			if (remotePath === "/sample/note.txt") return { bytes: new TextEncoder().encode("sample"), truncated: false };
 			return { bytes: new Uint8Array([0, 255]), truncated: false };
 		});
 		try {
@@ -61,10 +66,16 @@ describe("GlobTool.execute", () => {
 			const exact = "ssh://fixture.invalid/sample/entry.dat";
 			const missing = "ssh://fixture.invalid/sample/missing.dat";
 			expect((await tool.execute("exact", { path: exact })).details?.files).toEqual([exact]);
-			expect((await tool.execute("multiple", { path: [exact, missing] })).details?.files).toEqual([exact]);
+			const multiple = await tool.execute("multiple", { path: `${exact};${missing}` });
+			expect(multiple.details?.files).toEqual([exact]);
+			expect(multiple.details?.missingPaths).toEqual([missing]);
 			expect(read).not.toHaveBeenCalled();
+			const wildcard = await tool.execute("wildcard", { path: "ssh://fixture.invalid/sample/*.txt" });
+			expect(wildcard.details?.files).toEqual(["ssh://fixture.invalid/sample/note.txt"]);
+			expect(list).toHaveBeenCalled();
 		} finally {
 			read.mockRestore();
+			list.mockRestore();
 			stat.mockRestore();
 			hosts.mockRestore();
 		}

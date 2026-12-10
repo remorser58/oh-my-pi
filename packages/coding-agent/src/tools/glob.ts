@@ -241,6 +241,7 @@ export class GlobTool implements AgentTool<typeof findSchema, GlobToolDetails> {
 			const urlFilesystem = new InternalUrlFilesystem({
 				context: sessionResolveContext(this.session, { signal, containSkillPaths: true }),
 				tier: resolveToolTier(this, params),
+				entryKindOnly: true,
 			});
 			const rawPatternInputs = this.#customOps
 				? effectivePaths
