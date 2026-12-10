@@ -64,9 +64,9 @@ function toolResult(toolCallId: string, text: string, timestamp: number): ToolRe
 	};
 }
 
-function newSession(model: Model): AgentSession {
+function newSession(model: Model, agedTailMinutes?: number): AgentSession {
 	const sessionManager = SessionManager.inMemory();
-	const now = Date.now();
+	const now = Date.now() - (agedTailMinutes ?? 0) * 60_000;
 	sessionManager.appendMessage({ role: "user", content: "Read the file twice.", timestamp: now - 500 });
 	for (const [label, text, timestamp] of [
 		["old", OLD_RESULT, now - 400],
@@ -77,6 +77,10 @@ function newSession(model: Model): AgentSession {
 			assistant(model, [{ type: "toolCall", id, name: "read", arguments: { path: "src/foo.ts" } }], timestamp),
 		);
 		sessionManager.appendMessage(toolResult(id, text, timestamp + 50));
+	}
+	if (agedTailMinutes !== undefined) {
+		const longTail = "A long recent result that remains useful.\n".repeat(2_400);
+		sessionManager.appendMessage(assistant(model, [{ type: "text", text: longTail }], now - 100));
 	}
 	const agent = new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } });
 	const session = new AgentSession({
@@ -93,10 +97,10 @@ function newSession(model: Model): AgentSession {
 	return session;
 }
 
-async function runMaintenance(session: AgentSession): Promise<void> {
+async function runMaintenance(session: AgentSession, idleMinutes = 0): Promise<void> {
 	const model = session.model;
 	if (!model) throw new Error("Expected an active model");
-	const finalAssistant = assistant(model, [{ type: "text", text: "Done." }], Date.now());
+	const finalAssistant = assistant(model, [{ type: "text", text: "Done." }], Date.now() - idleMinutes * 60_000);
 	session.agent.emitExternalEvent({ type: "message_end", message: finalAssistant });
 	session.agent.emitExternalEvent({ type: "agent_end", messages: [finalAssistant] });
 	await session.waitForIdle();
@@ -130,6 +134,19 @@ describe("prefix-bound stale-result pruning", () => {
 		await runMaintenance(session);
 		expect(oldResultText(session)).toBe(expected);
 	});
+
+	it.each([89, 90, 91])(
+		"keeps the bound prefix after %i idle minutes but flushes an unbound prefix at 90",
+		async minutes => {
+			const bound = newSession(createPrefixBindingModel(), minutes);
+			const unbound = newSession(createUnboundModel(), minutes);
+			sessions.push(bound, unbound);
+			await runMaintenance(unbound, minutes);
+			expect(oldResultText(unbound)).toBe(minutes < 90 ? OLD_RESULT : SUPERSEDED_NOTICE);
+			await runMaintenance(bound, minutes);
+			expect(oldResultText(bound)).toBe(OLD_RESULT);
+		},
+	);
 });
 
 // The prefix-binding class rule is scoped to the OpenAI Responses APIs ("on-api"),
