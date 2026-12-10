@@ -151,6 +151,7 @@ interface AgyIndexEntry {
 interface Transcript {
 	readonly path: string;
 	readonly modified: number;
+	readonly created: number | undefined;
 }
 
 function cleanPreview(value: string | undefined): string | undefined {
@@ -319,12 +320,18 @@ function transcriptCandidates(root: string, id: string): string[] {
 }
 
 /** The most complete transcript form agy left on disk. */
-async function findTranscript(root: string, id: string): Promise<Transcript | undefined> {
+async function findTranscript(
+	root: string,
+	id: string,
+	indexedCreated: number | undefined,
+): Promise<Transcript | undefined> {
 	for (const candidate of transcriptCandidates(root, id)) {
 		try {
 			const stats = await fs.stat(candidate);
 			if (stats.isDirectory() && (await transcriptFiles(candidate)).length === 0) continue;
-			return { path: candidate, modified: stats.mtimeMs };
+			// The file can rotate after stat. Keep timestamp discovery inside the fallback boundary.
+			const created = indexedCreated ?? (await firstStepTime(candidate));
+			return { path: candidate, modified: stats.mtimeMs, created };
 		} catch {
 			// Try the next form agy may have left.
 		}
@@ -575,16 +582,15 @@ export class AgySessionStore implements ForeignSessionStore {
 		const sessions: ForeignSessionInfo[] = [];
 		for (const [id, entry] of index) {
 			if (entry.hidden) continue;
-			const transcript = await findTranscript(this.#root, id);
+			const transcript = await findTranscript(this.#root, id, entry.created);
 			if (!transcript) continue;
-			const created = entry.created ?? (await firstStepTime(transcript.path)) ?? transcript.modified;
 			sessions.push({
 				source: this.source,
 				id,
 				path: transcript.path,
 				cwd: entry.cwd ?? fallbackCwd,
 				title: entry.title ?? (await readAnnotationTitle(this.#root, id)),
-				created: new Date(created),
+				created: new Date(transcript.created ?? transcript.modified),
 				modified: new Date(Math.max(entry.modified ?? 0, transcript.modified)),
 				messageCount: entry.messageCount,
 				firstMessage: entry.firstMessage,
