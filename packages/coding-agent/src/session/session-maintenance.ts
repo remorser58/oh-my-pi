@@ -1075,6 +1075,7 @@ export class SessionMaintenance {
 		const branchEntries = this.#host.sessionManager.getBranchView();
 		const keepBoundaryId = getLatestCompactionEntry(branchEntries)?.firstKeptEntryId;
 		const model = this.#host.model();
+		const prefixBound = model?.thinking?.prefixBinding === true;
 		const result = pruneSupersededToolResults(
 			branchEntries,
 			this.#tokenizer,
@@ -1086,9 +1087,9 @@ export class SessionMaintenance {
 				// Never re-write summarized-away entries; only flush the whole sent
 				// region once the cache is genuinely cold (idle exceeds the 1h TTL).
 				keepBoundaryId,
-				idleFlushMs: PRUNE_IDLE_FLUSH_MS,
-				// Prefix-bound thinking cannot survive rewrites inside a warm provider prefix.
-				suffixTokenLimit: model?.thinking?.prefixBinding === true ? 0 : undefined,
+				// A cold prompt cache does not make a signed thinking prefix safe to rewrite.
+				idleFlushMs: prefixBound ? Number.POSITIVE_INFINITY : PRUNE_IDLE_FLUSH_MS,
+				suffixTokenLimit: prefixBound ? 0 : undefined,
 				cacheLookbackPositions: model ? resolvePromptCacheLookback(model) : undefined,
 				convertToLlm: messages => convertToLlm(messages, model),
 			}),
