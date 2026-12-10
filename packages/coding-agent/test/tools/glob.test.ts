@@ -1,11 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, vi } from "bun:test";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { GlobToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/glob";
 import { postProcessToolResult } from "@oh-my-pi/pi-coding-agent/tools/output-meta";
 import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
 import { FileType } from "@oh-my-pi/pi-natives";
+import * as capability from "../../src/capability";
 import { Settings } from "../../src/config/settings";
+import * as transfer from "../../src/ssh/file-transfer";
 import type { ToolSession } from "../../src/tools";
 import { GlobTool, type GlobToolInput } from "../../src/tools/glob";
 import { findUniqueWorkspaceSuffixWithGlobForTest } from "../../src/tools/path-utils";
@@ -40,6 +42,34 @@ function settledFlag(promise: Promise<unknown>): () => boolean {
 }
 
 describe("GlobTool.execute", () => {
+	test("returns exact SSH files without reading their contents", async () => {
+		const hosts = vi.spyOn(capability, "loadCapability").mockResolvedValue({
+			items: [],
+			all: [],
+			warnings: [],
+			providers: [],
+		});
+		const stat = vi.spyOn(transfer, "statRemotePath").mockImplementation(async (_target, remotePath) => {
+			return remotePath === "/sample/missing.dat" ? "missing" : "file";
+		});
+		const read = vi.spyOn(transfer, "readRemoteFile").mockImplementation(async (_target, remotePath) => {
+			if (remotePath === "/sample/missing.dat") throw new Error("No such file or directory");
+			return { bytes: new Uint8Array([0, 255]), truncated: false };
+		});
+		try {
+			const tool = globTool();
+			const exact = "ssh://fixture.invalid/sample/entry.dat";
+			const missing = "ssh://fixture.invalid/sample/missing.dat";
+			expect((await tool.execute("exact", { path: exact })).details?.files).toEqual([exact]);
+			expect((await tool.execute("multiple", { path: [exact, missing] })).details?.files).toEqual([exact]);
+			expect(read).not.toHaveBeenCalled();
+		} finally {
+			read.mockRestore();
+			stat.mockRestore();
+			hosts.mockRestore();
+		}
+	});
+
 	test.each(["/", "//", "/.", "/usr/..", "/usr/../**/*.ts"])("rejects root search path %s", async searchPath => {
 		const error = await globTool()
 			.execute("glob-root", { path: searchPath })
