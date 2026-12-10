@@ -67,6 +67,45 @@ describe("prepared extension rebinding", () => {
 		expect(spy.mock.calls.filter(([message]) => message === "Failed to bind extension")).toHaveLength(2);
 	}, 30_000);
 
+	it("logs a prepared extension failure again after a successful bind", async () => {
+		await using dir = await TempDir.create("omp-prepared-recovery-");
+		const cwd = dir.path();
+		const source = path.join(cwd, "recoverable.ts");
+		const authStorage = await AuthStorage.create(":memory:");
+		authStorages.push(authStorage);
+		const spy = vi.spyOn(logger, "error");
+		let shouldFail = true;
+		const factory: ExtensionFactory = () => {
+			if (shouldFail) throw new Error("temporarily unavailable");
+		};
+		const prepared = [{ path: source, resolvedPath: source, factory, error: null }];
+		for (const [fail, logCount] of [[true, 1], [true, 1], [false, 1], [true, 2], [true, 2]] as const) {
+			shouldFail = fail;
+			const { session, extensionsResult } = await createAgentSession({
+				cwd,
+				agentDir: cwd,
+				authStorage,
+				modelRegistry: new ModelRegistry(authStorage, path.join(cwd, "models.yml")),
+				settings: Settings.isolated({ "marketplace.autoUpdate": "off" }),
+				sessionManager: SessionManager.inMemory(cwd),
+				disableExtensionDiscovery: true,
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+				preloadedPreparedExtensions: prepared,
+			});
+			try {
+				expect(extensionsResult.errors).toEqual(
+					fail ? [{ path: source, error: "Failed to load extension: temporarily unavailable" }] : [],
+				);
+				expect(extensionsResult.extensions.some(extension => extension.path === source)).toBe(!fail);
+				expect(spy.mock.calls.filter(([message]) => message === "Failed to bind extension")).toHaveLength(logCount);
+			} finally {
+				await session.dispose();
+			}
+		}
+	}, 30_000);
+
 	it("binds a fresh session extension without evaluating the module again", async () => {
 		await using dir = await TempDir.create("omp-prepared-extension-");
 		const directory = dir.path();
