@@ -1,14 +1,17 @@
 import { afterEach, expect, it, vi } from "bun:test";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { type CreatedSession, stubTool, useSessionHarness } from "./helpers/agent-session-9";
 
 const h = useSessionHarness();
 afterEach(() => vi.restoreAllMocks());
 
-function setup() {
+function setup(model?: Model) {
 	const tools = [stubTool("bash"), stubTool("write")];
 	const sessionManager = SessionManager.inMemory(h.dir.path());
 	const created: CreatedSession = h.create({
+		model,
 		tools,
 		toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
 		sessionManager,
@@ -33,6 +36,39 @@ it("forces a specific tool, then none, then clears; rejects non-active tools", (
 	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "write" });
 	expect(session.nextToolChoiceDirective()).toBe("none");
 	expect(session.nextToolChoiceDirective()).toBeUndefined();
+});
+
+it.each([
+	["anthropic-messages", "anthropic"],
+	["bedrock-converse-stream", "amazon-bedrock"],
+] as const)("only schedules a forced tool when %s supports it", (api, provider) => {
+	const createSession = (supportsForcedToolChoice: boolean) =>
+		setup(
+			buildModel({
+				api,
+				provider,
+				id: "test-model",
+				name: "Test model",
+				baseUrl: "https://example.invalid",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32_768,
+				maxTokens: 8_192,
+				compat: { supportsForcedToolChoice },
+			}),
+		).session;
+
+	const unsupported = createSession(false);
+	expect(() => unsupported.setForcedToolChoice("write")).toThrow(
+		"Current model does not support forcing a specific tool.",
+	);
+	expect(unsupported.nextToolChoiceDirective()).toBeUndefined();
+
+	const supported = createSession(true);
+	supported.setForcedToolChoice("write");
+	expect(supported.nextToolChoiceDirective()).toEqual({ type: "tool", name: "write" });
+	expect(supported.nextToolChoiceDirective()).toBe("none");
 });
 
 it("drops an unavailable forced choice with the rest of its sequence", async () => {
