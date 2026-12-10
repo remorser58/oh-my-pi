@@ -13,7 +13,7 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction";
 import { matchesShakenText } from "@oh-my-pi/pi-utils/shake-text";
 import type { AssistantMessage, ImageContent, TextContent } from "@oh-my-pi/pi-ai";
-import { convertMessageToLlm } from "../src/compaction/messages";
+import { convertMessageToLlm, defaultConvertToLlm } from "../src/compaction/messages";
 import { createAssistantMessage } from "./helpers";
 import { messageEntry, toolResult } from "./helpers/uagent2";
 
@@ -366,5 +366,32 @@ describe("planProgressiveShake", () => {
 			expect(asst.content.some(b => b.type === "toolCall" && b.id === region.toolCallId)).toBe(false);
 			expect(asst.content.some(b => b.type === "text" && b.text.includes("[collapsed "))).toBe(true);
 		}
+	});
+
+	test("projects a fully collapsed tool-only turn as history context, not model prose", () => {
+		const callId = "call-1";
+		const toolOnly = createAssistantMessage([
+			{ type: "toolCall", id: callId, name: "read", arguments: { path: "sample.txt" } },
+		]);
+		const result = toolResult("read", multilineOutput("sample", 40), { toolCallId: callId });
+		const entries = [messageEntry(toolOnly), messageEntry(result)];
+		const region = collectAllShakeRegions(entries, tokenizer, cfg({ targetTokens: 1 })).find(
+			item => item.kind === "toolExchange",
+		);
+		if (!region) throw new Error("expected a paired exchange");
+		applyShakeRegions([{ region, replacement: "[stored — recover: local://9.log]", replacementTokens: 12 }]);
+
+		const replay = JSON.parse(JSON.stringify(entries.map(entry => entry.message))) as AgentMessage[];
+		const [projected, extra] = defaultConvertToLlm(replay);
+		expect(extra).toBeUndefined();
+		expect(projected).toMatchObject({
+			role: "user",
+			attribution: "agent",
+			content: [{ type: "text", text: expect.stringContaining("local://9.log") }],
+		});
+		expect(toolOnly.role).toBe("assistant");
+
+		const modelText = assistantText("[collapsed 1 tool call (read) — recover: local://9.log]");
+		expect(defaultConvertToLlm([modelText])).toEqual([modelText]);
 	});
 });
