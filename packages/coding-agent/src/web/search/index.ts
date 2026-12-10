@@ -366,11 +366,11 @@ async function executeSearch(
 		}
 	}
 	const parsedQuery = parseSearchQuery(params.query);
-	let expanded = rankXAIProviders(
-		candidates.flatMap(candidate => expandHostedCandidate(candidate, options.sessionModel, pool)),
-		candidate => candidate.model,
-		activeSettings,
-	);
+	let expanded = candidates.flatMap(candidate => expandHostedCandidate(candidate, options.sessionModel, pool));
+	// A named family preserves the configured chain order, including across xAI transports.
+	if (family === undefined) {
+		expanded = rankXAIProviders(expanded, candidate => candidate.model, activeSettings);
+	}
 	// Only xAI reaches X posts; X-only queries try it first even when the role prefers another engine.
 	if (!pinned && targetsX(parsedQuery)) expanded = preferXAI(expanded, modelRegistry, activeSettings);
 	// General engines index HN threads sparsely and late; a query whose every
