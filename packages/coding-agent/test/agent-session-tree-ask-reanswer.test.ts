@@ -244,6 +244,32 @@ describe("AgentSession tree navigation onto an ask toolResult", () => {
 		expect(capturedEntryIds[0]).not.toContain(askCallEntryId);
 	});
 
+	it("does not land an extension branch summary returned after cancellation", async () => {
+		const hookStarted = Promise.withResolvers<void>();
+		const hookFinish = Promise.withResolvers<void>();
+		const extensionRunner = {
+			hasHandlers: vi.fn((eventType: string) => eventType === "session_before_tree"),
+			emit: vi.fn(async () => {
+				hookStarted.resolve();
+				await hookFinish.promise;
+				return { summary: { summary: "Abandoned branch" } };
+			}),
+		} as unknown as ExtensionRunner;
+		const { session, sm } = createTestSession({ extensionRunner });
+		const targetId = sm.appendMessage(userMsg("First request"));
+		sm.appendMessage(assistantMsg("First reply"));
+		const previousLeaf = sm.getLeafId();
+		const entryCount = sm.getEntries().length;
+		const navigation = session.navigateTree(targetId, { summarize: true });
+		await hookStarted.promise;
+		session.abortBranchSummary();
+		hookFinish.resolve();
+
+		expect(await navigation).toMatchObject({ cancelled: true, aborted: true });
+		expect(sm.getLeafId()).toBe(previousLeaf);
+		expect(sm.getEntries()).toHaveLength(entryCount);
+	});
+
 	it("keeps recovered ask arguments masked when secret obfuscation is active", async () => {
 		const SECRET = "SUPER_SECRET_TOKEN_12345";
 		const obfuscator = new SecretObfuscator([{ type: "plain", content: SECRET }]);
