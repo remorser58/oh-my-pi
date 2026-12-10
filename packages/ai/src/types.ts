@@ -1065,6 +1065,8 @@ export interface TextSignatureV1 {
 export interface TextContent {
 	type: "text";
 	text: string;
+	/** Local history-rewrite note, not text produced by the model. */
+	collapsedToolNote?: true;
 	textSignature?: string; // e.g., for OpenAI responses, message metadata (legacy id string or TextSignatureV1 JSON)
 }
 

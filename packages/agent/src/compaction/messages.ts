@@ -293,8 +293,24 @@ export function convertMessageToLlm(message: AgentMessage): Message | undefined 
 		}
 		case "developer":
 			return { ...message, attribution: message.attribution ?? "agent" };
-		case "assistant":
+		case "assistant": {
+			const { content, timestamp } = message;
+			if (
+				message.requestControls === undefined &&
+				message.stopReason !== "error" &&
+				message.stopReason !== "aborted" &&
+				content.length > 0 &&
+				content.every((block): block is TextContent => block.type === "text" && block.collapsedToolNote === true)
+			) {
+				return {
+					role: "user",
+					attribution: "agent",
+					content: content.map(({ text }) => ({ type: "text", text })),
+					timestamp,
+				};
+			}
 			return message;
+		}
 		case "toolResult": {
 			const toolResult = message as ToolResultMessage;
 			if (toolResult.collapsedAt !== undefined) return undefined;

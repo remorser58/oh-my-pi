@@ -83,6 +83,31 @@ function mockAgent(responses: MockHandler[], state: Partial<AgentState> = {}, op
 	return { agent, mock };
 }
 
+it("replays collapsed tool history as agent context without its removed result", async () => {
+	const text = "[collapsed 1 tool call (read) — recover: local://1.log]";
+	const { agent, mock } = mockAgent([{ content: [{ type: "text", text: "Done." }] }], {
+		messages: [
+			createUserMessage("Read the sample."),
+			createAssistantMessage([{ type: "text", text, collapsedToolNote: true }]),
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "read",
+				content: [{ type: "text", text: "old output" }],
+				collapsedAt: 1,
+				isError: false,
+				timestamp: 1,
+			},
+		],
+	});
+	await agent.prompt("Continue.");
+	expect(mock.calls[0]?.context.messages).toMatchObject([
+		{ role: "user" },
+		{ role: "user", attribution: "agent", content: [{ type: "text", text }] },
+		{ role: "user" },
+	]);
+});
+
 /** Agent whose transcript ends in an assistant turn, so continue() needs queued work. */
 function readyAgent(options: AgentOptions = {}): Agent {
 	const agent = new Agent(options);

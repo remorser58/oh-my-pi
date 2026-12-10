@@ -1605,7 +1605,7 @@ function applyCollapsedExchanges(
 		if (lastBlock?.type === "text") {
 			lastBlock.text = lastBlock.text.length > 0 ? `${lastBlock.text}\n${note}` : note;
 		} else {
-			keptContent.push({ type: "text", text: note });
+			keptContent.push({ type: "text", text: note, collapsedToolNote: true });
 		}
 		assistant.content = keptContent;
 		assistant.elidedOutputTokens = (assistant.elidedOutputTokens ?? 0) + Math.max(0, callTokensRemoved - 10);

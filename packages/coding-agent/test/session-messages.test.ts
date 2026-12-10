@@ -39,6 +39,16 @@ const attributionOf = (message: Message | undefined) =>
 const steer = (content: string): AgentMessage => ({ role: "user", content, steering: true, timestamp: 1 });
 
 describe("convertToLlm compaction summary", () => {
+	it("projects saved collapse notes as agent context but keeps identical model prose as assistant output", () => {
+		const text = "[collapsed 1 tool call (read) — recover: local://1.log]";
+		const assistant = assistantMsg(text);
+		const note = { ...assistant, content: [{ type: "text", text, collapsedToolNote: true }] } satisfies AgentMessage;
+		expect(convertToLlm([note, assistant])).toEqual([
+			{ role: "user", attribution: "agent", content: [{ type: "text", text }], timestamp: note.timestamp },
+			assistant,
+		]);
+	});
+
 	it("appends snapcompact frames as image blocks after the summary text, text-only without frames", () => {
 		// Regression: the live session uses THIS converter; dropping frames severs the archive from the request.
 		const images = [png("ZmFrZQ=="), png("ZmFrZTI=")];

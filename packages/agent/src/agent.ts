@@ -44,6 +44,7 @@ import {
 	unpairedToolCallTail,
 } from "./agent-loop";
 import type { AppendOnlyContextManager } from "./append-only-context";
+import { convertMessageToLlm } from "./compaction/messages";
 import { agentPauseGate } from "./pause";
 import { filterProviderReplayMessages } from "./replay-policy";
 import { InheritedToolDescriptions } from "./inherited-tool-descriptions";
@@ -88,7 +89,13 @@ function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
 			(m): m is Message =>
 				m.role === "assistant" || m.role === "user" || m.role === "developer" || m.role === "toolResult",
 		),
-	);
+	).flatMap(message => {
+		if (message.role !== "assistant" && (message.role !== "toolResult" || message.collapsedAt === undefined)) {
+			return [message];
+		}
+		const converted = convertMessageToLlm(message);
+		return converted ? [converted] : [];
+	});
 }
 
 function refreshToolChoiceForActiveTools(
